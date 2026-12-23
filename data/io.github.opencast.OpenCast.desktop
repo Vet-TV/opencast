@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenCast
+GenericName=AI Audio & Camera Studio
+Comment=AI noise removal, background blur/removal, auto-framing, and virtual devices for Linux
+Exec=opencast
+Icon=io.github.opencast.OpenCast
+Terminal=false
+Categories=AudioVideo;Video;Audio;
+Keywords=webcam;virtual camera;microphone;noise suppression;background blur;broadcast;streaming;
+StartupWMClass=OpenCast

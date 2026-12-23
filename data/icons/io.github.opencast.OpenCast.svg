@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11161d"/>
+      <stop offset="100%" stop-color="#1c2732"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#76db82"/>
+      <stop offset="100%" stop-color="#2ea05f"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#bg)" stroke="#2b3844" stroke-width="4"/>
+  <!-- Outer broadcast arcs -->
+  <path d="M72 184 A80 80 0 0 1 72 72" fill="none" stroke="url(#accent)" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+  <path d="M184 72 A80 80 0 0 1 184 184" fill="none" stroke="url(#accent)" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+  <!-- Camera lens body -->
+  <circle cx="128" cy="128" r="54" fill="#0d1117" stroke="url(#accent)" stroke-width="10"/>
+  <circle cx="128" cy="128" r="28" fill="url(#accent)" opacity="0.9"/>
+  <circle cx="118" cy="118" r="8" fill="#e8fff0" opacity="0.85"/>
+  <!-- Live dot -->
+  <circle cx="192" cy="64" r="10" fill="#76db82"/>
+</svg>

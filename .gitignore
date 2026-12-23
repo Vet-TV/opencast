@@ -1,0 +1,27 @@
+# Build outputs
+/build/
+/build-*/
+/dist/
+/flatpak-build/
+/flatpak-repo/
+/parts/
+/prime/
+/stage/
+*.snap
+*.AppImage
+*.deb
+*.rpm
+*.flatpak
+
+# Vendored / fetched dependencies and tools
+/third_party/
+/tools/
+/models/*.onnx
+
+# IDE / temp
+.cache/
+.vscode/
+.idea/
+*.swp
+*~
+compile_commands.json

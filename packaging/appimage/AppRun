@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE="$(dirname "$(readlink -f "$0")")"
+
+# Build LD_LIBRARY_PATH carefully:
+# 1. User-downloaded CUDA runtime (for thin AppImage upgrades)
+# 2. AppImage-bundled ONNX Runtime & optional CUDA redist libs
+# 3. Existing host LD_LIBRARY_PATH (for host libcuda.so.1, libGL.so.1, libGLX.so.0, libX11.so.6, libpulse-simple.so.0)
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+EXTRA_LIBS=""
+for dir in \
+    "$DATA_HOME/opencast/runtime/cuda/lib" \
+    "$HERE/usr/lib/cuda" \
+    "$HERE/usr/lib"; do
+    if [ -d "$dir" ]; then
+        EXTRA_LIBS="${EXTRA_LIBS:+$EXTRA_LIBS:}$dir"
+    fi
+done
+
+if [ -n "$EXTRA_LIBS" ]; then
+    export LD_LIBRARY_PATH="${EXTRA_LIBS}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+export PATH="$HERE/usr/bin:$PATH"
+exec "$HERE/usr/bin/opencast" "$@"

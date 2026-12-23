@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -e
+if [ "$1" = "purge" ]; then
+    rm -f /etc/modprobe.d/opencast-v4l2loopback.conf /etc/modules-load.d/opencast-v4l2loopback.conf
+fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database /usr/share/applications 2>/dev/null || true

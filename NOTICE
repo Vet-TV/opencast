@@ -1,0 +1,33 @@
+OpenCast
+Copyright 2026 OpenCast Contributors
+
+This product includes software developed by the OpenCast Contributors
+under the Apache License, Version 2.0 (compatible with GNU GPLv3 for
+combined distributions).
+
+Architectural Inspiration & Upstream Acknowledgments
+----------------------------------------------------
+OpenCast is a clean-room native C++20 implementation inspired by:
+
+- Hkshoonya/nvidia-broadcast-linux (NV Broadcast) by doczeus
+  https://github.com/Hkshoonya/nvidia-broadcast-linux
+  (Licensed under GPL-3.0-or-later)
+  Specifically referenced for pipeline architecture patterns including:
+  * DeepFilterNet3 48 kHz streaming ONNX 3-hop (30 ms) dry/wet delay
+    alignment and single-threaded CPU execution characteristics.
+  * PipeWire / PulseAudio virtual microphone module pairing
+    (module-null-sink + module-remap-source) with pw-loopback fallback.
+  * v4l2loopback virtual camera workflow and device filtering conventions.
+  * Model selection and SHA-256 verification practices.
+
+No source code was copied verbatim from nvidia-broadcast-linux; all C++20
+code in OpenCast is independently written. If you redistribute OpenCast
+combined with GPL-3.0-only model weights (such as RobustVideoMatting),
+the combined work is distributed under the terms of GNU GPLv3.
+
+Trademark Disclaimer
+--------------------
+NVIDIA, NVIDIA Broadcast, GeForce, RTX, CUDA, TensorRT, cuDNN, and Maxine
+are trademarks or registered trademarks of NVIDIA Corporation. OpenCast is
+an independent open-source project and is not affiliated with, endorsed by,
+or sponsored by NVIDIA Corporation.

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.opencast.OpenCast</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>OpenCast</name>
+  <summary>Native AI audio and camera broadcast studio for Linux</summary>
+  <description>
+    <p>
+      OpenCast is a clean-room native C++20 broadcast studio for Linux providing
+      real-time AI microphone and speaker noise suppression (DeepFilterNet3),
+      virtual audio routing (PipeWire/PulseAudio), background blur/removal/replacement
+      (IS-Net, BiRefNet, and optional RVM), YuNet auto-framing, adaptive face relighting,
+      video enhancement, and v4l2loopback virtual camera output.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.opencast.OpenCast.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Audio</category>
+  </categories>
+  <url type="homepage">https://github.com/Vet-TV/opencast</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-22">
+      <description>
+        <p>Initial dual-variant release (thin CPU + on-demand CUDA, and CUDA bundle).</p>
+      </description>
+    </release>
+  </releases>
+</component>

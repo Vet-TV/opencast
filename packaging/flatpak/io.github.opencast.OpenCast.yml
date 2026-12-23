@@ -1,0 +1,40 @@
+id: io.github.opencast.OpenCast
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: opencast
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=all
+  - --filesystem=xdg-pictures:ro
+  - --filesystem=xdg-videos:create
+
+modules:
+  - name: opencast
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DOPENCAST_VARIANT=thin
+      - -DOPENCAST_BUILD_TESTS=OFF
+    sources:
+      - type: dir
+        path: ../..
+    post-install:
+      - |
+        SRC=.
+        [ -d "$SRC/third_party" ] || SRC=..
+        install -d /app/lib/opencast
+        cp -a "$SRC"/third_party/onnxruntime/lib-cpu/libonnxruntime*.so* /app/lib/opencast/
+        install -Dm644 "$SRC"/data/io.github.opencast.OpenCast.desktop /app/share/applications/io.github.opencast.OpenCast.desktop
+        install -Dm644 "$SRC"/data/io.github.opencast.OpenCast.metainfo.xml /app/share/metainfo/io.github.opencast.OpenCast.metainfo.xml
+        install -Dm644 "$SRC"/data/icons/io.github.opencast.OpenCast.svg /app/share/icons/hicolor/scalable/apps/io.github.opencast.OpenCast.svg
+        install -Dm644 "$SRC"/data/icons/io.github.opencast.OpenCast.png /app/share/icons/hicolor/256x256/apps/io.github.opencast.OpenCast.png
+        install -Dm644 "$SRC"/LICENSE /app/share/doc/opencast/LICENSE
+        install -Dm644 "$SRC"/NOTICE /app/share/doc/opencast/NOTICE
+        install -Dm644 "$SRC"/THIRD_PARTY_NOTICES.md /app/share/doc/opencast/THIRD_PARTY_NOTICES.md

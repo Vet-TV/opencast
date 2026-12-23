@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -e
+if [ "$1" = "configure" ]; then
+    mkdir -p /etc/modprobe.d /etc/modules-load.d
+    if [ ! -f /etc/modprobe.d/opencast-v4l2loopback.conf ]; then
+        echo 'options v4l2loopback devices=1 video_nr=10 card_label="OpenCast Camera" exclusive_caps=1 max_buffers=4' \
+            > /etc/modprobe.d/opencast-v4l2loopback.conf
+    fi
+    if [ ! -f /etc/modules-load.d/opencast-v4l2loopback.conf ]; then
+        echo 'v4l2loopback' > /etc/modules-load.d/opencast-v4l2loopback.conf
+    fi
+    modprobe v4l2loopback devices=1 video_nr=10 card_label="OpenCast Camera" exclusive_caps=1 max_buffers=4 2>/dev/null || true
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database /usr/share/applications 2>/dev/null || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache /usr/share/icons/hicolor 2>/dev/null || true
+    echo "OpenCast installed. Run: opencast"
+fi

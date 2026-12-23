@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libssl-dev libx11-dev libgl1 libglx0 libpulse0
+
+      - name: Fetch vendored deps & ONNX Runtime CPU
+        run: bash scripts/fetch_deps.sh
+
+      - name: Configure and build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DOPENCAST_VARIANT=thin
+          cmake --build build -j"$(nproc)"
+
+      - name: Run CTest
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run CLI doctor & self-test
+        run: |
+          ./build/opencast --doctor
+          ./build/opencast --self-test

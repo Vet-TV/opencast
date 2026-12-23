@@ -1,0 +1,92 @@
+name: opencast
+title: OpenCast
+base: core24
+version: '0.1.0'
+summary: Native AI audio and camera broadcast studio for Linux
+description: |
+  OpenCast is a clean-room native C++20 AI audio and camera broadcast studio
+  for Linux with DeepFilterNet3 speech noise removal, PipeWire/PulseAudio
+  virtual mic and speaker devices, IS-Net/BiRefNet/optional RVM background
+  matting, YuNet auto-framing, adaptive face relighting, and v4l2loopback
+  virtual camera output.
+
+  Note: Snap cannot load kernel modules from inside strict confinement.
+  Run data/scripts/setup_v4l2loopback.sh on the host to create /dev/video10.
+
+grade: stable
+confinement: strict
+license: Apache-2.0
+icon: data/icons/io.github.opencast.OpenCast.svg
+source-code: https://github.com/Vet-TV/opencast
+
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+apps:
+  opencast:
+    command: bin/opencast-wrapper
+    desktop: share/applications/io.github.opencast.OpenCast.desktop
+    plugs:
+      - home
+      - network
+      - camera
+      - audio-record
+      - audio-playback
+      - opengl
+      - x11
+      - wayland
+      - hardware-observe
+      - pulseaudio
+
+parts:
+  opencast:
+    plugin: cmake
+    source: .
+    cmake-parameters:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DOPENCAST_VARIANT=cuda
+      - -DOPENCAST_BUILD_TESTS=OFF
+      - -DCMAKE_INSTALL_PREFIX=/usr
+    build-packages:
+      - g++
+      - cmake
+      - libssl-dev
+      - libx11-dev
+    stage-packages:
+      - libpulse0
+      - libx11-6
+      - libgl1
+      - libglx0
+      - libssl3t64
+      - pulseaudio-utils
+      - v4l-utils
+    override-build: |
+      craftctl default
+      mkdir -p "$CRAFT_PART_INSTALL/lib/opencast" "$CRAFT_PART_INSTALL/bin"
+      if [ -d "$CRAFT_PART_SRC/third_party/onnxruntime/lib-cuda" ]; then
+        cp -a "$CRAFT_PART_SRC"/third_party/onnxruntime/lib-cuda/libonnxruntime*.so* "$CRAFT_PART_INSTALL/lib/opencast/"
+      else
+        cp -a "$CRAFT_PART_SRC"/third_party/onnxruntime/lib-cpu/libonnxruntime*.so* "$CRAFT_PART_INSTALL/lib/opencast/"
+      fi
+      if [ -d "$CRAFT_PART_SRC/third_party/cuda-redist" ]; then
+        mkdir -p "$CRAFT_PART_INSTALL/lib/opencast/cuda"
+        find "$CRAFT_PART_SRC/third_party/cuda-redist" -maxdepth 2 -name '*.so*' \
+          ! -name 'libcuda.so*' ! -name 'libnvidia-*' ! -name 'libGL*.so*' \
+          -exec cp -a {} "$CRAFT_PART_INSTALL/lib/opencast/cuda/" \;
+      fi
+      install -Dm644 "$CRAFT_PART_SRC/data/io.github.opencast.OpenCast.desktop" \
+        "$CRAFT_PART_INSTALL/share/applications/io.github.opencast.OpenCast.desktop"
+      install -Dm644 "$CRAFT_PART_SRC/data/io.github.opencast.OpenCast.metainfo.xml" \
+        "$CRAFT_PART_INSTALL/share/metainfo/io.github.opencast.OpenCast.metainfo.xml"
+      install -Dm644 "$CRAFT_PART_SRC/data/icons/io.github.opencast.OpenCast.svg" \
+        "$CRAFT_PART_INSTALL/share/icons/hicolor/scalable/apps/io.github.opencast.OpenCast.svg"
+      install -Dm644 "$CRAFT_PART_SRC/data/icons/io.github.opencast.OpenCast.png" \
+        "$CRAFT_PART_INSTALL/share/icons/hicolor/256x256/apps/io.github.opencast.OpenCast.png"
+      cat > "$CRAFT_PART_INSTALL/bin/opencast-wrapper" << 'EOF'
+      #!/usr/bin/env bash
+      export LD_LIBRARY_PATH="$SNAP_USER_COMMON/data/runtime/cuda/lib:$SNAP/lib/opencast/cuda:$SNAP/lib/opencast${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      exec "$SNAP/usr/bin/opencast" "$@"
+      EOF
+      chmod 755 "$CRAFT_PART_INSTALL/bin/opencast-wrapper"

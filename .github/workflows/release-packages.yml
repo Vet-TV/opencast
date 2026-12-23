@@ -1,0 +1,135 @@
+name: Release Packages
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  appimage-and-deb:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        variant: [thin, cuda]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libssl-dev libx11-dev dpkg-dev squashfs-tools curl
+
+      - name: Fetch dependencies
+        run: |
+          if [ "${{ matrix.variant }}" = "cuda" ]; then
+            bash scripts/fetch_deps.sh --with-gpu
+          else
+            bash scripts/fetch_deps.sh
+          fi
+
+      - name: Optionally stage CUDA 12 / cuDNN 9 redist libraries
+        if: matrix.variant == 'cuda'
+        env:
+          CUDA_REDIST_DIR: ${{ runner.temp }}/cuda-redist
+        run: |
+          mkdir -p "$CUDA_REDIST_DIR"
+          python3 -m pip install --no-deps --target "$CUDA_REDIST_DIR/_whl" \
+            nvidia-cuda-runtime-cu12 nvidia-cublas-cu12 nvidia-cudnn-cu12 \
+            nvidia-cufft-cu12 nvidia-curand-cu12 nvidia-nvjitlink-cu12
+          find "$CUDA_REDIST_DIR/_whl" -name '*.so*' \
+            ! -name 'libcuda.so*' ! -name 'libnvidia-*' \
+            -exec cp -a {} "$CUDA_REDIST_DIR/" \;
+          rm -rf "$CUDA_REDIST_DIR/_whl"
+          echo "CUDA_REDIST_DIR=$CUDA_REDIST_DIR" >> "$GITHUB_ENV"
+
+      - name: Build AppImage and DEB
+        run: |
+          EXTRA=""
+          [ "${{ matrix.variant }}" = "cuda" ] && EXTRA="--bundle-cuda-redist"
+          bash scripts/build_packages.sh --format appimage,deb --variant "${{ matrix.variant }}" $EXTRA
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: appimage-deb-${{ matrix.variant }}
+          path: |
+            dist/appimage/*.AppImage
+            dist/deb/*.deb
+            dist/SHA256SUMS
+
+  rpm:
+    runs-on: ubuntu-24.04
+    container: fedora:41
+    strategy:
+      matrix:
+        variant: [thin, cuda]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Fedora build tools
+        run: dnf install -y rpm-build cmake gcc-c++ openssl-devel libX11-devel tar gzip curl findutils
+      - name: Fetch dependencies
+        run: |
+          if [ "${{ matrix.variant }}" = "cuda" ]; then
+            bash scripts/fetch_deps.sh --with-gpu
+          else
+            bash scripts/fetch_deps.sh
+          fi
+      - name: Build RPM
+        run: bash packaging/rpm/build_rpm.sh "${{ matrix.variant }}"
+      - name: Upload RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.variant }}
+          path: dist/rpm/*.rpm
+
+  flatpak:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        variant: [thin, cuda]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flatpak builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder curl
+          flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+      - name: Fetch dependencies
+        run: |
+          if [ "${{ matrix.variant }}" = "cuda" ]; then
+            bash scripts/fetch_deps.sh --with-gpu
+          else
+            bash scripts/fetch_deps.sh
+          fi
+      - name: Build Flatpak bundle
+        run: bash packaging/flatpak/build_flatpak.sh "${{ matrix.variant }}"
+      - name: Upload Flatpak
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.variant }}
+          path: dist/flatpak/*.flatpak
+
+  snap:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        variant: [thin, cuda]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic
+      - name: Fetch dependencies
+        run: |
+          if [ "${{ matrix.variant }}" = "cuda" ]; then
+            bash scripts/fetch_deps.sh --with-gpu
+          else
+            bash scripts/fetch_deps.sh
+          fi
+      - name: Build Snap
+        run: bash packaging/snap/build_snap.sh "${{ matrix.variant }}"
+      - name: Upload Snap
+        uses: actions/upload-artifact@v4
+        with:
+          name: snap-${{ matrix.variant }}
+          path: dist/snap/*.snap
