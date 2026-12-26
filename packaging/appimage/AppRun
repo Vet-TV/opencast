@@ -10,6 +10,7 @@ HERE="$(dirname "$(readlink -f "$0")")"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 EXTRA_LIBS=""
 for dir in \
+    "$DATA_HOME/opencast/runtime/cuda/lib/cuda" \
     "$DATA_HOME/opencast/runtime/cuda/lib" \
     "$HERE/usr/lib/cuda" \
     "$HERE/usr/lib"; do

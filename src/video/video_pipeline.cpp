@@ -23,6 +23,10 @@ void VideoPipeline::update_config(const AppConfig& cfg) {
     cfg_ = cfg;
 }
 
+void VideoPipeline::notify_models_changed() {
+    model_gen_.fetch_add(1);
+}
+
 bool VideoPipeline::start(std::string* err) {
     stop();
     stop_flag_.store(false);
@@ -124,16 +128,23 @@ void VideoPipeline::worker() {
     FaceTracker tracker;
 
     std::string active_cam;
+    int active_w = 0, active_h = 0, active_fps = 0;
     std::string active_vcam;
-    std::string loaded_mat_id;
+    std::string mat_tried_id;
     ProviderPref loaded_pref = ProviderPref::Auto;
     int loaded_gpu = 0;
+    uint64_t mat_attempt_gen = UINT64_MAX;
+    uint64_t yunet_attempt_gen = UINT64_MAX;
+    ProviderPref yunet_pref = ProviderPref::Auto;
+    int yunet_gpu = 0;
     std::string loaded_bg_path;
     std::vector<uint8_t> bg_rgb;
     int bg_w = 0, bg_h = 0;
     std::vector<float> prev_alpha;
 
-    bool yunet_tried = false;
+    FaceDetection last_face{};
+    bool had_face = false;
+
     auto last_fps_ts = clock::now();
     int fps_frames = 0;
     float cur_fps = 0.0f;
@@ -150,6 +161,7 @@ void VideoPipeline::worker() {
             std::lock_guard<std::mutex> lock(cfg_mutex_);
             cfg = cfg_;
         }
+        uint64_t cur_gen = model_gen_.load();
 
         auto t0 = clock::now();
 
@@ -160,23 +172,38 @@ void VideoPipeline::worker() {
         bool using_test = cfg.use_test_camera;
         std::string status_msg;
 
-        if (!using_test) {
+        if (using_test) {
+            if (cap.is_open()) {
+                cap.close();
+                active_cam.clear();
+            }
+        } else {
             if (cfg.camera_device.empty()) {
                 auto cams = list_physical_cameras();
                 if (!cams.empty()) cfg.camera_device = cams[0].path;
             }
             if (cfg.camera_device.empty()) {
+                if (cap.is_open()) {
+                    cap.close();
+                    active_cam.clear();
+                }
                 using_test = true;
                 status_msg = "No webcam found — showing Test Camera";
             } else {
-                if (!cap.is_open() || active_cam != cfg.camera_device) {
+                bool need_reopen = !cap.is_open() || active_cam != cfg.camera_device ||
+                                   active_w != cfg.width || active_h != cfg.height || active_fps != cfg.fps;
+                if (need_reopen) {
                     cap.close();
                     std::string err;
                     if (!cap.open(cfg.camera_device, cfg.width, cfg.height, cfg.fps, &err)) {
+                        active_cam.clear();
                         using_test = true;
                         status_msg = "Camera open failed (" + err + ") — Test Camera";
                     } else {
                         active_cam = cfg.camera_device;
+                        active_w = cfg.width;
+                        active_h = cfg.height;
+                        active_fps = cfg.fps;
                     }
                 }
                 if (!using_test) {
@@ -204,14 +231,18 @@ void VideoPipeline::worker() {
         std::vector<uint8_t> proc_rgb = orig_rgb;
         std::string provider = "None";
 
-        // Load/switch matting model if needed
+        // Load/switch matting model only when config or model generation changes
         std::vector<float> alpha;
         if (cfg.bg_mode != BgMode::Off) {
-            if (!matting.is_initialized() || loaded_mat_id != cfg.matting_model ||
-                loaded_pref != cfg.provider_pref || loaded_gpu != cfg.gpu_index) {
-                loaded_mat_id = cfg.matting_model;
+            bool mat_cfg_changed = (mat_tried_id != cfg.matting_model ||
+                                    loaded_pref != cfg.provider_pref ||
+                                    loaded_gpu != cfg.gpu_index);
+            bool mat_gen_changed = (!matting.is_initialized() && mat_attempt_gen != cur_gen);
+            if (mat_cfg_changed || mat_gen_changed) {
+                mat_tried_id = cfg.matting_model;
                 loaded_pref = cfg.provider_pref;
                 loaded_gpu = cfg.gpu_index;
+                mat_attempt_gen = cur_gen;
                 prev_alpha.clear();
                 if (const auto* spec = find_model_spec(cfg.matting_model)) {
                     auto p = model_local_path(*spec);
@@ -227,7 +258,6 @@ void VideoPipeline::worker() {
                 matting.infer_alpha(orig_rgb.data(), w, h, cfg.perf_preset, alpha);
                 provider = matting.active_provider();
             } else {
-                // Graceful fallback notice if model not downloaded yet
                 status_msg += " (download " + cfg.matting_model + " for AI cutout)";
             }
 
@@ -256,12 +286,19 @@ void VideoPipeline::worker() {
         // Face tracker (YuNet) for Auto-Frame, Relighting, Enhancement, Eye Assist
         bool need_face = cfg.auto_frame_enabled || cfg.relight_enabled ||
                          cfg.enhance_enabled || cfg.eye_assist_enabled;
-        if (need_face && !yunet_tried) {
-            yunet_tried = true;
-            if (const auto* fspec = find_model_spec("yunet")) {
-                auto fp = model_local_path(*fspec);
-                if (verify_model_file(*fspec, fp)) {
-                    tracker.init(fp.string(), cfg.provider_pref, cfg.gpu_index);
+        if (need_face) {
+            bool yunet_cfg_changed = (yunet_pref != cfg.provider_pref || yunet_gpu != cfg.gpu_index);
+            bool yunet_gen_changed = (!tracker.is_initialized() && yunet_attempt_gen != cur_gen);
+            if (yunet_cfg_changed || yunet_gen_changed) {
+                yunet_pref = cfg.provider_pref;
+                yunet_gpu = cfg.gpu_index;
+                yunet_attempt_gen = cur_gen;
+                had_face = false;
+                if (const auto* fspec = find_model_spec("yunet")) {
+                    auto fp = model_local_path(*fspec);
+                    if (verify_model_file(*fspec, fp)) {
+                        tracker.init(fp.string(), cfg.provider_pref, cfg.gpu_index);
+                    }
                 }
             }
         }
@@ -269,8 +306,6 @@ void VideoPipeline::worker() {
         const FaceDetection* face_ptr = nullptr;
         if (need_face && tracker.is_initialized()) {
             // Detect every 2nd frame for low CPU overhead
-            static FaceDetection last_face;
-            static bool had_face = false;
             if (frame_num % 2 == 0) {
                 auto dets = tracker.detect(orig_rgb.data(), w, h);
                 had_face = !dets.empty();
@@ -294,18 +329,27 @@ void VideoPipeline::worker() {
             tracker.apply_auto_frame(proc_rgb, w, h, face_ptr, cfg.auto_frame_zoom, cfg.auto_frame_speed);
         }
 
-        // Write processed frame to v4l2loopback if available
+        // Write processed frame to v4l2loopback if available (auto-select first detected loopback if configured path missing)
+        std::string target_vcam = cfg.virtual_cam_device;
+        std::error_code v_ec;
+        if (target_vcam.empty() || !std::filesystem::exists(target_vcam, v_ec)) {
+            auto loops = list_loopback_outputs();
+            if (!loops.empty()) target_vcam = loops[0].path;
+        }
         bool vcam_ok = false;
-        if (!cfg.virtual_cam_device.empty() && std::filesystem::exists(cfg.virtual_cam_device)) {
-            if (!vcam.is_open() || active_vcam != cfg.virtual_cam_device) {
+        if (!target_vcam.empty() && std::filesystem::exists(target_vcam, v_ec)) {
+            if (!vcam.is_open() || active_vcam != target_vcam) {
                 std::string err;
-                if (vcam.open(cfg.virtual_cam_device, w, h, &err)) {
-                    active_vcam = cfg.virtual_cam_device;
+                if (vcam.open(target_vcam, w, h, &err)) {
+                    active_vcam = target_vcam;
                 }
             }
             if (vcam.is_open()) {
                 vcam_ok = vcam.write_rgb(proc_rgb.data(), w, h);
             }
+        } else if (vcam.is_open()) {
+            vcam.close();
+            active_vcam.clear();
         }
 
         // Preview-only before/after split line

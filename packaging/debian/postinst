@@ -13,4 +13,10 @@ if [ "$1" = "configure" ]; then
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database /usr/share/applications 2>/dev/null || true
     command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache /usr/share/icons/hicolor 2>/dev/null || true
     echo "OpenCast installed. Run: opencast"
+    if [ -e /dev/video10 ]; then
+        echo "Virtual camera ready at /dev/video10 (OpenCast Camera)."
+    else
+        echo "Virtual camera (/dev/video10) not loaded yet. Run:"
+        echo "  bash /usr/share/opencast/scripts/setup_v4l2loopback.sh"
+    fi
 fi

@@ -349,8 +349,11 @@ bool download_model(const std::string& id,
 }
 
 bool install_cuda_runtime(int cuda_major, std::string* err, DownloadProgressFn progress) {
+    (void)cuda_major;
     const std::string ort_ver = "1.24.4";
-    std::string url = (cuda_major >= 13)
+    const char* force13 = std::getenv("OPENCAST_FORCE_CUDA13");
+    bool use_cuda13 = (force13 && std::string(force13) == "1");
+    std::string url = use_cuda13
         ? "https://github.com/microsoft/onnxruntime/releases/download/v" + ort_ver +
               "/onnxruntime-linux-x64-gpu_cuda13-" + ort_ver + ".tgz"
         : "https://github.com/microsoft/onnxruntime/releases/download/v" + ort_ver +
@@ -406,8 +409,40 @@ bool install_cuda_runtime(int cuda_major, std::string* err, DownloadProgressFn p
     }
 
     std::filesystem::remove_all(tmp_dir, ec);
-    OC_LOG_INFO("cuda", "Installed ONNX Runtime GPU runtime to " + dest_lib.string());
-    if (progress) progress(1, 1, "Installed");
+
+    // Optional: also stage CUDA 12 / cuDNN 9 redist libs so thin installs work without system CUDA toolkit
+    if (!use_cuda13) {
+        auto exe = paths::executable_dir();
+        const std::vector<std::filesystem::path> stager_candidates = {
+            exe / ".." / "share" / "opencast" / "scripts" / "stage_cuda_redist.py",
+            std::filesystem::path("/usr/share/opencast/scripts/stage_cuda_redist.py"),
+            exe / ".." / "scripts" / "stage_cuda_redist.py",
+        };
+        std::filesystem::path stager;
+        for (const auto& c : stager_candidates) {
+            if (std::filesystem::is_regular_file(c, ec)) {
+                stager = c;
+                break;
+            }
+        }
+        if (!stager.empty()) {
+            if (progress) progress(0, 0, "Staging CUDA 12 / cuDNN 9 redist libraries...");
+            auto dest_cuda = dest_lib / "cuda";
+            int src_rc = 1;
+            if (exec_wait({"python3", stager.string(), "--dest", dest_cuda.string()}, &src_rc) && src_rc == 0) {
+                OC_LOG_INFO("cuda", "Staged CUDA 12 / cuDNN 9 redist libs to " + dest_cuda.string());
+            } else {
+                OC_LOG_WARN("cuda", "Optional CUDA redist staging skipped/failed (exit " +
+                                    std::to_string(src_rc) + "); using system CUDA libs if present.");
+            }
+        } else {
+            OC_LOG_WARN("cuda", "stage_cuda_redist.py not found; relying on system CUDA 12 / cuDNN 9 libs.");
+        }
+    }
+
+    OC_LOG_INFO("cuda", "Installed ONNX Runtime GPU runtime to " + dest_lib.string() +
+                        " (restart OpenCast to activate)");
+    if (progress) progress(1, 1, "Installed — restart OpenCast to activate CUDA");
     return true;
 }
 

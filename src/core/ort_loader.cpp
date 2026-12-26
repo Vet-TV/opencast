@@ -27,6 +27,23 @@ bool is_forbidden_host_lib(const std::string& name) {
            name.rfind("libc.so", 0) == 0;
 }
 
+int cuda_preload_priority(const std::string& name) {
+    if (name.rfind("libcudart", 0) == 0) return 0;
+    if (name.rfind("libnvJitLink", 0) == 0) return 1;
+    if (name.rfind("libnvrtc", 0) == 0) return 2;
+    if (name.rfind("libcublasLt", 0) == 0) return 3;
+    if (name.rfind("libcublas", 0) == 0) return 4;
+    if (name.rfind("libcufft", 0) == 0) return 5;
+    if (name.rfind("libcurand", 0) == 0) return 6;
+    if (name.rfind("libcudnn.so", 0) == 0) return 7;
+    if (name.rfind("libcudnn_ops", 0) == 0) return 8;
+    if (name.rfind("libcudnn_cnn", 0) == 0) return 9;
+    if (name.rfind("libcudnn_adv", 0) == 0) return 10;
+    if (name.rfind("libcudnn_graph", 0) == 0) return 11;
+    if (name.rfind("libcudnn", 0) == 0) return 12;
+    return 20;
+}
+
 void preload_dir_libs(const std::filesystem::path& dir) {
     std::error_code ec;
     if (!std::filesystem::is_directory(dir, ec)) return;
@@ -37,8 +54,22 @@ void preload_dir_libs(const std::filesystem::path& dir) {
             files.push_back(e.path());
         }
     }
-    std::sort(files.begin(), files.end());
+    std::sort(files.begin(), files.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        std::string na = a.filename().string();
+        std::string nb = b.filename().string();
+        int pa = cuda_preload_priority(na);
+        int pb = cuda_preload_priority(nb);
+        if (pa != pb) return pa < pb;
+        return na < nb;
+    });
+    // Two-pass load so interdependent cuDNN/cuBLAS plugins resolve cleanly.
+    std::vector<std::filesystem::path> retry;
     for (const auto& f : files) {
+        if (!::dlopen(f.c_str(), RTLD_LAZY | RTLD_GLOBAL)) {
+            retry.push_back(f);
+        }
+    }
+    for (const auto& f : retry) {
         ::dlopen(f.c_str(), RTLD_LAZY | RTLD_GLOBAL);
     }
 }
@@ -51,6 +82,7 @@ std::vector<std::filesystem::path> ort_candidates() {
     out.push_back(paths::cuda_runtime_dir() / "lib" / "libonnxruntime.so");
 
     auto exe = paths::executable_dir();
+    out.push_back(exe / "libonnxruntime.so");
     out.push_back(exe / "lib" / "libonnxruntime.so");
     out.push_back(exe / ".." / "lib" / "libonnxruntime.so");
     out.push_back(exe / ".." / "lib" / "opencast" / "libonnxruntime.so");
@@ -102,8 +134,12 @@ bool OrtLoader::ensure_loaded(std::string* err) {
     }
 
     auto dir = chosen.parent_path();
-    // Preload bundled CUDA redist libs if present (never host driver libcuda.so.1)
+    // Preload bundled and downloaded CUDA redist libs in dependency order (never host driver libcuda.so.1)
     preload_dir_libs(dir / "cuda");
+    auto downloaded_cuda = paths::cuda_runtime_dir() / "lib" / "cuda";
+    if (downloaded_cuda != dir / "cuda") {
+        preload_dir_libs(downloaded_cuda);
+    }
 
     auto shared_prov = dir / "libonnxruntime_providers_shared.so";
     if (std::filesystem::exists(shared_prov, ec)) {

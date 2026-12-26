@@ -19,6 +19,8 @@ for deb in dist/deb/opencast_0.1.0-1_amd64.deb dist/deb/opencast-cuda_0.1.0-1_am
     echo "--- Inspecting $deb ---"
     dpkg-deb -I "$deb"
     dpkg-deb -c "$deb" | grep -E 'usr/bin/opencast|libonnxruntime\.so|opencast\.service|OpenCast\.desktop'
+    dpkg-deb -c "$deb" | grep -q 'usr/share/opencast/scripts/setup_v4l2loopback\.sh'
+    dpkg-deb -c "$deb" | grep -q 'usr/share/opencast/scripts/stage_cuda_redist\.py'
     if dpkg-deb -c "$deb" | grep -E 'libcuda\.so|libGL\.so|libGLX\.so|libc\.so'; then
         echo "ERROR: Forbidden host driver library found in $deb!" >&2
         exit 1
@@ -64,11 +66,13 @@ for yml in [
     print(f"YAML OK: {yml}")
 PY
 
-echo "=== [4/4] Checking shell script syntax ==="
+echo "=== [4/4] Checking shell and Python script syntax ==="
 bash -n scripts/fetch_deps.sh scripts/build_packages.sh \
     data/scripts/setup_v4l2loopback.sh \
     packaging/appimage/AppRun packaging/appimage/build_appimage.sh \
     packaging/debian/build_deb.sh packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm \
     packaging/rpm/build_rpm.sh packaging/flatpak/build_flatpak.sh packaging/snap/build_snap.sh
+python3 -m py_compile scripts/stage_cuda_redist.py
+python3 scripts/stage_cuda_redist.py --self-test
 
 echo "=== ALL PACKAGING CHECKS PASSED ==="

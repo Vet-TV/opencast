@@ -57,7 +57,7 @@ Architecture: ${ARCH}
 Conflicts: ${CONFLICTS}
 Maintainer: OpenCast Contributors <opencast@example.org>
 Depends: libc6, libstdc++6, libgcc-s1, libssl3t64 | libssl3, libx11-6, libgl1, libglx0, libpulse0
-Recommends: v4l2loopback-dkms, v4l-utils, pipewire-bin | pulseaudio-utils, libturbojpeg0 | libturbojpeg
+Recommends: linux-modules-v4l2loopback-generic | v4l2loopback-dkms, v4l-utils, pipewire-bin | pulseaudio-utils, libturbojpeg0 | libturbojpeg
 Homepage: https://github.com/Vet-TV/opencast
 Description: OpenCast - Native AI Audio & Camera Broadcast Studio for Linux
  Real-time microphone/speaker noise suppression (DeepFilterNet3), virtual
@@ -84,7 +84,7 @@ cat > "$PKG_DIR/usr/bin/opencast" << 'WRAP'
 #!/usr/bin/env bash
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 EXTRA=""
-for d in "$DATA_HOME/opencast/runtime/cuda/lib" "/usr/lib/opencast/cuda" "/usr/lib/opencast"; do
+for d in "$DATA_HOME/opencast/runtime/cuda/lib/cuda" "$DATA_HOME/opencast/runtime/cuda/lib" "/usr/lib/opencast/cuda" "/usr/lib/opencast"; do
     [ -d "$d" ] && EXTRA="${EXTRA:+$EXTRA:}$d"
 done
 export LD_LIBRARY_PATH="${EXTRA}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -113,6 +113,8 @@ cp "$ROOT_DIR/data/icons/io.github.opencast.OpenCast.svg" "$PKG_DIR/usr/share/ic
 cp "$ROOT_DIR/data/icons/io.github.opencast.OpenCast.png" "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/"
 cp "$ROOT_DIR/data/scripts/setup_v4l2loopback.sh" "$PKG_DIR/usr/share/opencast/scripts/"
 chmod 755 "$PKG_DIR/usr/share/opencast/scripts/setup_v4l2loopback.sh"
+cp "$ROOT_DIR/scripts/stage_cuda_redist.py" "$PKG_DIR/usr/share/opencast/scripts/"
+chmod 755 "$PKG_DIR/usr/share/opencast/scripts/stage_cuda_redist.py"
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/NOTICE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$PKG_DIR/usr/share/doc/${PKG_NAME}/"
 
 # Guard against host driver leakage

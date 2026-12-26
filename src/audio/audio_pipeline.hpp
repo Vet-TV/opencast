@@ -36,6 +36,7 @@ public:
     AudioPipeline& operator=(const AudioPipeline&) = delete;
 
     void update_config(const AppConfig& cfg);
+    void notify_models_changed();
     bool start_mic(std::string* err = nullptr);
     void stop_mic();
     bool start_speakers(std::string* err = nullptr);
@@ -52,6 +53,7 @@ private:
     mutable std::mutex cfg_mutex_;
     AppConfig cfg_;
     VirtualAudioManager virtual_audio_;
+    std::atomic<uint64_t> model_gen_{0};
 
     std::atomic<bool> mic_stop_{false};
     std::atomic<bool> mic_running_{false};

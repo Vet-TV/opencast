@@ -67,6 +67,8 @@ cp "$ROOT_DIR/data/icons/io.github.opencast.OpenCast.png" "$APPDIR/usr/share/ico
 cp "$ROOT_DIR/data/icons/io.github.opencast.OpenCast.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/"
 cp "$ROOT_DIR/data/scripts/setup_v4l2loopback.sh" "$APPDIR/usr/share/opencast/scripts/"
 chmod 755 "$APPDIR/usr/share/opencast/scripts/setup_v4l2loopback.sh"
+cp "$ROOT_DIR/scripts/stage_cuda_redist.py" "$APPDIR/usr/share/opencast/scripts/"
+chmod 755 "$APPDIR/usr/share/opencast/scripts/stage_cuda_redist.py"
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/NOTICE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APPDIR/usr/share/doc/opencast/"
 
 # Safety check: verify no forbidden host driver library leaked into AppDir

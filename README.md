@@ -27,6 +27,10 @@ It eliminates fragile Python / PyGObject / GTK4 / GStreamer runtime coupling acr
 | **Flatpak** | `io.github.opencast.OpenCast.yml` | `io.github.opencast.OpenCast.cuda.yml` | Uses `org.freedesktop.Platform//24.08`, `--device=all` for `/dev/video*` |
 | **Snap** | `core24` strict confinement | `core24` strict + CUDA 12 libs | Host still provides `v4l2loopback` kernel module |
 
+## Linux Mint 27 / MSI Optimus Laptop
+
+Installing on Linux Mint 27 ("Adrien", Ubuntu 26.04 / Kernel 7.0)? See **[`docs/LINUX_MINT_SETUP.md`](docs/LINUX_MINT_SETUP.md)** for pre-built CUDA `.deb`/`.AppImage` setup, Secure-Boot-signed `v4l2loopback`, and hybrid NVIDIA Optimus tips.
+
 ## Quick Start
 
 ```bash
@@ -40,8 +44,9 @@ cmake --build build -j"$(nproc)"
 # 3. Run unit & real ONNX Runtime integration tests
 ctest --test-dir build --output-on-failure
 
-# 4. Run diagnostics or self-test
+# 4. Run diagnostics, fetch starter AI models, or self-test
 ./build/opencast --doctor
+./build/opencast --download-starter-models
 ./build/opencast --self-test
 
 # 5. Launch the Studio UI (or headless daemon with --daemon)

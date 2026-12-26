@@ -9,3 +9,9 @@ Terminal=false
 Categories=AudioVideo;Video;Audio;
 Keywords=webcam;virtual camera;microphone;noise suppression;background blur;broadcast;streaming;
 StartupWMClass=OpenCast
+PrefersNonDefaultGPU=true
+Actions=nvidia-offload;
+
+[Desktop Action nvidia-offload]
+Name=Launch with NVIDIA GPU (PRIME Offload)
+Exec=env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia opencast

@@ -36,6 +36,7 @@ public:
     VideoPipeline& operator=(const VideoPipeline&) = delete;
 
     void update_config(const AppConfig& cfg);
+    void notify_models_changed();
     void set_paused(bool paused) { paused_.store(paused); }
     bool is_paused() const { return paused_.load(); }
 
@@ -57,6 +58,7 @@ private:
 
     mutable std::mutex cfg_mutex_;
     AppConfig cfg_;
+    std::atomic<uint64_t> model_gen_{0};
 
     std::atomic<bool> stop_flag_{false};
     std::atomic<bool> running_{false};

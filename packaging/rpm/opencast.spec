@@ -61,12 +61,20 @@ install -d %{buildroot}/etc/modules-load.d
 
 install -m 755 build/opencast %{buildroot}%{_libdir}/opencast/opencast
 cp -a third_party/onnxruntime/%{ort_subdir}/libonnxruntime*.so* %{buildroot}%{_libdir}/opencast/
+%if %{with cuda}
+if [ -d third_party/cuda-redist ]; then
+    install -d %{buildroot}%{_libdir}/opencast/cuda
+    find third_party/cuda-redist -maxdepth 2 -name '*.so*' \
+        ! -name 'libcuda.so*' ! -name 'libnvidia-*' ! -name 'libGL*.so*' \
+        -exec cp -a {} %{buildroot}%{_libdir}/opencast/cuda/ \;
+fi
+%endif
 
 cat > %{buildroot}%{_bindir}/opencast << 'EOF'
 #!/usr/bin/env bash
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 EXTRA=""
-for d in "$DATA_HOME/opencast/runtime/cuda/lib" "%{_libdir}/opencast/cuda" "%{_libdir}/opencast"; do
+for d in "$DATA_HOME/opencast/runtime/cuda/lib/cuda" "$DATA_HOME/opencast/runtime/cuda/lib" "%{_libdir}/opencast/cuda" "%{_libdir}/opencast"; do
     [ -d "$d" ] && EXTRA="${EXTRA:+$EXTRA:}$d"
 done
 export LD_LIBRARY_PATH="${EXTRA}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -94,6 +102,7 @@ install -m 644 data/io.github.opencast.OpenCast.metainfo.xml %{buildroot}%{_data
 install -m 644 data/icons/io.github.opencast.OpenCast.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/
 install -m 644 data/icons/io.github.opencast.OpenCast.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/
 install -m 755 data/scripts/setup_v4l2loopback.sh %{buildroot}%{_datadir}/opencast/scripts/
+install -m 755 scripts/stage_cuda_redist.py %{buildroot}%{_datadir}/opencast/scripts/
 
 echo 'options v4l2loopback devices=1 video_nr=10 card_label="OpenCast Camera" exclusive_caps=1 max_buffers=4' \
     > %{buildroot}/etc/modprobe.d/opencast-v4l2loopback.conf
@@ -112,6 +121,7 @@ modprobe v4l2loopback devices=1 video_nr=10 card_label="OpenCast Camera" exclusi
 %{_datadir}/icons/hicolor/scalable/apps/io.github.opencast.OpenCast.svg
 %{_datadir}/icons/hicolor/256x256/apps/io.github.opencast.OpenCast.png
 %{_datadir}/opencast/scripts/setup_v4l2loopback.sh
+%{_datadir}/opencast/scripts/stage_cuda_redist.py
 %config(noreplace) /etc/modprobe.d/opencast-v4l2loopback.conf
 %config(noreplace) /etc/modules-load.d/opencast-v4l2loopback.conf
 

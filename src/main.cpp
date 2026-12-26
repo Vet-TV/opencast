@@ -35,6 +35,7 @@ void print_usage() {
         << "  --list-devices            List audio & camera devices\n"
         << "  --list-models             List AI models and install status\n"
         << "  --download-model <id>     Download & SHA-256 verify a model\n"
+        << "  --download-starter-models Download DeepFilterNet3, YuNet, and IS-Net\n"
         << "  --install-cuda-runtime    Download ONNX Runtime GPU bundle (thin build)\n"
         << "  --self-test               Run headless synthetic audio & video verification\n"
         << "  --version                 Print version and exit\n"
@@ -88,6 +89,8 @@ int run_self_test(const opencast::AppConfig& cfg) {
 
 int main(int argc, char** argv) {
     using namespace opencast;
+    // Match nvidia-smi PCI bus ordering on hybrid/Optimus laptops (e.g., MSI laptops).
+    ::setenv("CUDA_DEVICE_ORDER", "PCI_BUS_ID", 0);
     AppConfig cfg;
     load_config(cfg);
 
@@ -146,6 +149,22 @@ int main(int argc, char** argv) {
             std::cout << "Installed: " << out.string() << "\n";
             return 0;
         }
+        if (arg == "--download-starter-models") {
+            const char* starter[] = {"deepfilternet3", "yunet", "isnet"};
+            int rc = 0;
+            for (const char* id : starter) {
+                std::filesystem::path out;
+                std::string err;
+                std::cout << "Fetching " << id << "...\n";
+                if (!download_model(id, &out, &err)) {
+                    std::cerr << "Failed " << id << ": " << err << "\n";
+                    rc = 1;
+                } else {
+                    std::cout << "  OK: " << out.string() << "\n";
+                }
+            }
+            return rc;
+        }
         if (arg == "--install-cuda-runtime") {
             auto p = probe_system();
             int maj = (p.cuda_driver_version >= 13000) ? 13 : 12;
@@ -155,6 +174,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
             std::cout << "Installed CUDA runtime to " << paths::cuda_runtime_dir().string() << "\n";
+            std::cout << "Restart OpenCast to activate the CUDA execution provider.\n";
             return 0;
         }
         if (arg == "--self-test") {

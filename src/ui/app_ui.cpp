@@ -78,6 +78,10 @@ float db_to_meter(float db) {
 struct DownloadTaskState {
     std::mutex mu;
     std::atomic<bool> busy{false};
+    std::atomic<bool> failed{false};
+    std::atomic<bool> has_message{false};
+    std::atomic<bool> probe_refresh_needed{false};
+    std::atomic<bool> models_changed{false};
     std::string label;
     std::string status;
     float progress = 0.0f;
@@ -127,6 +131,47 @@ int run_gui_app(AppConfig& cfg) {
 
     DownloadTaskState dl_state;
     std::thread dl_thread;
+    auto start_starter_pack = [&]() {
+        if (dl_state.busy.load()) return;
+        if (dl_thread.joinable()) dl_thread.join();
+        dl_state.busy.store(true);
+        dl_state.failed.store(false);
+        dl_state.has_message.store(true);
+        dl_thread = std::thread([&]() {
+            const char* starter[] = {"deepfilternet3", "yunet", "isnet"};
+            bool any_err = false;
+            std::string last_err;
+            for (const char* id : starter) {
+                if (is_model_installed(id)) continue;
+                std::string derr;
+                if (!download_model(id, nullptr, &derr, [&](uint64_t done, uint64_t tot, const std::string& st) {
+                        std::lock_guard<std::mutex> lk(dl_state.mu);
+                        dl_state.label = std::string("Starter Pack (") + id + ")";
+                        dl_state.status = st;
+                        dl_state.progress = (tot > 0) ? static_cast<float>(done) / tot : 0.0f;
+                    })) {
+                    any_err = true;
+                    last_err = std::string(id) + ": " + derr;
+                    break;
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lk(dl_state.mu);
+                dl_state.label = "Starter Pack";
+                if (any_err) {
+                    dl_state.failed.store(true);
+                    dl_state.status = "Error: " + last_err;
+                } else {
+                    dl_state.failed.store(false);
+                    dl_state.status = "Installed DeepFilterNet3, YuNet, and IS-Net — active live!";
+                }
+            }
+            dl_state.models_changed.store(true);
+            dl_state.probe_refresh_needed.store(true);
+            dl_state.busy.store(false);
+        });
+    };
+
     char bg_path_buf[512] = {};
     char maxine_buf[512] = {};
     std::snprintf(bg_path_buf, sizeof(bg_path_buf), "%s", cfg.bg_image_path.c_str());
@@ -135,6 +180,19 @@ int run_gui_app(AppConfig& cfg) {
 
     bool dirty = false;
     while (win.poll_events()) {
+        // Safely apply background-thread notifications on the main UI thread.
+        if (dl_state.models_changed.exchange(false)) {
+            video.notify_models_changed();
+            audio.notify_models_changed();
+        }
+        if (dl_state.probe_refresh_needed.exchange(false)) {
+            sys = probe_system();
+            audio_srcs = list_audio_sources(false, false);
+            audio_snks = list_audio_sinks(false);
+            phys_cams = list_physical_cameras();
+            loop_cams = list_loopback_outputs();
+        }
+
         // Upload latest video frame if updated
         int fw = 0, fh = 0;
         if (preview_tex && video.copy_latest_frame(frame_buf, fw, fh, last_seq) && fw > 0 && fh > 0) {
@@ -184,6 +242,34 @@ int run_gui_app(AppConfig& cfg) {
             loop_cams = list_loopback_outputs();
         }
         ImGui::Separator();
+
+        // Compact first-run Starter Pack notice bar
+        bool starter_ready = is_model_installed("deepfilternet3") &&
+                             is_model_installed("yunet") &&
+                             is_model_installed("isnet");
+        if (!starter_ready && !dl_state.busy.load()) {
+            ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.30f, 1.0f),
+                               "First run: starter AI models missing (DeepFilterNet3 + YuNet + IS-Net).");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Download Starter Pack")) {
+                start_starter_pack();
+            }
+            ImGui::Separator();
+        }
+        if (dl_state.has_message.load()) {
+            std::lock_guard<std::mutex> lk(dl_state.mu);
+            ImVec4 col = dl_state.failed.load()
+                ? ImVec4(0.95f, 0.55f, 0.30f, 1.0f)
+                : ImVec4(0.46f, 0.86f, 0.51f, 1.0f);
+            ImGui::TextColored(col, "%s: %s", dl_state.label.c_str(), dl_state.status.c_str());
+            if (!dl_state.busy.load()) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Dismiss")) {
+                    dl_state.has_message.store(false);
+                }
+            }
+            ImGui::Separator();
+        }
 
         float left_w = std::max(420.0f, ImGui::GetContentRegionAvail().x * 0.56f);
         // ── Left Pane: Live Camera Preview ──
@@ -341,9 +427,52 @@ int run_gui_app(AppConfig& cfg) {
                     }
                     ImGui::EndCombo();
                 }
+                const char* res_labels[] = {"640 x 360 (Light)", "1280 x 720 (HD)", "1920 x 1080 (Full HD)"};
+                const int res_w[] = {640, 1280, 1920};
+                const int res_h[] = {360, 720, 1080};
+                int res_idx = 1;
+                for (int i = 0; i < 3; ++i) if (cfg.width == res_w[i] && cfg.height == res_h[i]) res_idx = i;
+                ImGui::SetNextItemWidth(160.0f);
+                if (ImGui::Combo("Resolution", &res_idx, res_labels, 3)) {
+                    cfg.width = res_w[res_idx];
+                    cfg.height = res_h[res_idx];
+                    dirty = true;
+                }
+                ImGui::SameLine();
+                const char* fps_labels[] = {"15 FPS", "24 FPS", "30 FPS", "60 FPS"};
+                const int fps_vals[] = {15, 24, 30, 60};
+                int fps_idx = 2;
+                for (int i = 0; i < 4; ++i) if (cfg.fps == fps_vals[i]) fps_idx = i;
+                ImGui::SetNextItemWidth(100.0f);
+                if (ImGui::Combo("FPS", &fps_idx, fps_labels, 4)) {
+                    cfg.fps = fps_vals[fps_idx];
+                    dirty = true;
+                }
+
+                std::string vcam_lbl = cfg.virtual_cam_device.empty() ? "/dev/video10" : cfg.virtual_cam_device;
+                if (ImGui::BeginCombo("Virtual Cam Out", vcam_lbl.c_str())) {
+                    if (ImGui::Selectable("/dev/video10 (default)", cfg.virtual_cam_device == "/dev/video10")) {
+                        cfg.virtual_cam_device = "/dev/video10";
+                        dirty = true;
+                    }
+                    for (const auto& l : loop_cams) {
+                        if (ImGui::Selectable((l.path + " (" + l.card + ")").c_str(), cfg.virtual_cam_device == l.path)) {
+                            cfg.virtual_cam_device = l.path;
+                            dirty = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+
                 ImGui::TextDisabled("v4l2loopback: %s (%zu outputs)",
-                                    sys.v4l2loopback_loaded ? "loaded" : "not loaded — run setup_v4l2loopback.sh",
+                                    sys.v4l2loopback_loaded ? "loaded" : "not loaded",
                                     loop_cams.size());
+                if (!sys.v4l2loopback_loaded) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Copy Setup Command")) {
+                        ImGui::SetClipboardText("bash /usr/share/opencast/scripts/setup_v4l2loopback.sh");
+                    }
+                }
                 ImGui::Separator();
 
                 const char* bg_items[] = {"Off", "Blur", "Replace (Image)", "Remove (Solid / Green Screen)"};
@@ -435,33 +564,53 @@ int run_gui_app(AppConfig& cfg) {
                     dirty = true;
                 }
                 if (!sys.ort_cuda_provider_lib_found && !dl_state.busy.load()) {
-                    if (ImGui::Button("Download CUDA Runtime (ONNX Runtime GPU 1.24.4)")) {
-                        int cuda_maj = (sys.cuda_driver_version >= 13000) ? 13 : 12;
+                    if (ImGui::Button("Download CUDA Runtime (ONNX Runtime GPU 1.24.4 + CUDA 12)")) {
+                        int cuda_maj = 12;
                         if (dl_thread.joinable()) dl_thread.join();
                         dl_state.busy.store(true);
+                        dl_state.failed.store(false);
+                        dl_state.has_message.store(true);
                         dl_thread = std::thread([&, cuda_maj]() {
                             std::string derr;
-                            install_cuda_runtime(cuda_maj, &derr, [&](uint64_t done, uint64_t tot, const std::string& st) {
+                            bool ok = install_cuda_runtime(cuda_maj, &derr, [&](uint64_t done, uint64_t tot, const std::string& st) {
                                 std::lock_guard<std::mutex> lk(dl_state.mu);
                                 dl_state.label = "CUDA Runtime";
                                 dl_state.status = st;
                                 dl_state.progress = (tot > 0) ? static_cast<float>(done) / tot : 0.0f;
                             });
-                            std::lock_guard<std::mutex> lk(dl_state.mu);
-                            if (!derr.empty()) dl_state.status = "Error: " + derr;
-                            sys = probe_system();
+                            {
+                                std::lock_guard<std::mutex> lk(dl_state.mu);
+                                dl_state.label = "CUDA Runtime";
+                                if (!ok) {
+                                    dl_state.failed.store(true);
+                                    dl_state.status = "Error: " + derr;
+                                } else {
+                                    dl_state.failed.store(false);
+                                    dl_state.status = "Installed — restart OpenCast to activate the CUDA execution provider.";
+                                }
+                            }
+                            dl_state.probe_refresh_needed.store(true);
                             dl_state.busy.store(false);
                         });
                     }
+                } else if (sys.ort_cuda_provider_lib_found && sys.cuda_runtime_downloaded) {
+                    ImGui::TextDisabled("Downloaded CUDA runtime ready — restart OpenCast to activate if currently on CPU.");
                 }
-                if (dl_state.busy.load()) {
+                if (dl_state.has_message.load()) {
                     std::lock_guard<std::mutex> lk(dl_state.mu);
-                    ImGui::TextColored(ImVec4(0.46f, 0.86f, 0.51f, 1.0f), "%s: %s",
-                                       dl_state.label.c_str(), dl_state.status.c_str());
+                    ImVec4 col = dl_state.failed.load()
+                        ? ImVec4(0.95f, 0.55f, 0.30f, 1.0f)
+                        : ImVec4(0.46f, 0.86f, 0.51f, 1.0f);
+                    ImGui::TextColored(col, "%s: %s", dl_state.label.c_str(), dl_state.status.c_str());
                 }
 
                 ImGui::Separator();
                 ImGui::Text("SHA-256 Verified Model Catalog");
+                if (!starter_ready && !dl_state.busy.load()) {
+                    if (ImGui::Button("Download Starter Pack (DeepFilterNet3 + YuNet + IS-Net)")) {
+                        start_starter_pack();
+                    }
+                }
                 for (const auto& m : model_catalog()) {
                     bool inst = is_model_installed(m.id);
                     ImGui::PushID(m.id.c_str());
@@ -474,16 +623,28 @@ int run_gui_app(AppConfig& cfg) {
                             std::string mid = m.id;
                             if (dl_thread.joinable()) dl_thread.join();
                             dl_state.busy.store(true);
+                            dl_state.failed.store(false);
+                            dl_state.has_message.store(true);
                             dl_thread = std::thread([&, mid]() {
                                 std::string derr;
-                                download_model(mid, nullptr, &derr, [&](uint64_t done, uint64_t tot, const std::string& st) {
+                                bool ok = download_model(mid, nullptr, &derr, [&](uint64_t done, uint64_t tot, const std::string& st) {
                                     std::lock_guard<std::mutex> lk(dl_state.mu);
                                     dl_state.label = mid;
                                     dl_state.status = st;
                                     dl_state.progress = (tot > 0) ? static_cast<float>(done) / tot : 0.0f;
                                 });
-                                std::lock_guard<std::mutex> lk(dl_state.mu);
-                                if (!derr.empty()) dl_state.status = "Error: " + derr;
+                                {
+                                    std::lock_guard<std::mutex> lk(dl_state.mu);
+                                    dl_state.label = mid;
+                                    if (!ok) {
+                                        dl_state.failed.store(true);
+                                        dl_state.status = "Error: " + derr;
+                                    } else {
+                                        dl_state.failed.store(false);
+                                        dl_state.status = "Verified and installed — loading live!";
+                                    }
+                                }
+                                dl_state.models_changed.store(true);
                                 dl_state.busy.store(false);
                             });
                         }

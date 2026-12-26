@@ -5,6 +5,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   appimage-and-deb:
     runs-on: ubuntu-24.04
@@ -17,7 +20,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ libssl-dev libx11-dev dpkg-dev squashfs-tools curl
+          sudo apt-get install -y cmake g++ libssl-dev libx11-dev dpkg-dev squashfs-tools curl python3
 
       - name: Fetch dependencies
         run: |
@@ -27,19 +30,20 @@ jobs:
             bash scripts/fetch_deps.sh
           fi
 
-      - name: Optionally stage CUDA 12 / cuDNN 9 redist libraries
+      - name: Stage CUDA 12 / cuDNN 9 redist libraries
         if: matrix.variant == 'cuda'
         env:
           CUDA_REDIST_DIR: ${{ runner.temp }}/cuda-redist
         run: |
-          mkdir -p "$CUDA_REDIST_DIR"
-          python3 -m pip install --no-deps --target "$CUDA_REDIST_DIR/_whl" \
-            nvidia-cuda-runtime-cu12 nvidia-cublas-cu12 nvidia-cudnn-cu12 \
-            nvidia-cufft-cu12 nvidia-curand-cu12 nvidia-nvjitlink-cu12
-          find "$CUDA_REDIST_DIR/_whl" -name '*.so*' \
-            ! -name 'libcuda.so*' ! -name 'libnvidia-*' \
-            -exec cp -a {} "$CUDA_REDIST_DIR/" \;
-          rm -rf "$CUDA_REDIST_DIR/_whl"
+          python3 scripts/stage_cuda_redist.py --self-test
+          python3 scripts/stage_cuda_redist.py --dest "$CUDA_REDIST_DIR"
+          for req in libcublasLt.so.12 libcudnn.so.9 libcudart.so.12; do
+            test -e "$CUDA_REDIST_DIR/$req" || { echo "ERROR: missing $req in $CUDA_REDIST_DIR" >&2; exit 1; }
+          done
+          if find "$CUDA_REDIST_DIR" -maxdepth 1 \( -name 'libcuda.so*' -o -name 'libnvidia-*' \) | grep -q .; then
+            echo "ERROR: Forbidden host driver library staged in $CUDA_REDIST_DIR!" >&2
+            exit 1
+          fi
           echo "CUDA_REDIST_DIR=$CUDA_REDIST_DIR" >> "$GITHUB_ENV"
 
       - name: Build AppImage and DEB
@@ -47,6 +51,23 @@ jobs:
           EXTRA=""
           [ "${{ matrix.variant }}" = "cuda" ] && EXTRA="--bundle-cuda-redist"
           bash scripts/build_packages.sh --format appimage,deb --variant "${{ matrix.variant }}" $EXTRA
+
+      - name: Smoke test AppImage and DEB
+        run: |
+          for img in dist/appimage/*.AppImage; do
+            test -x "$img"
+            APPIMAGE_EXTRACT_AND_RUN=1 "$img" --version
+            APPIMAGE_EXTRACT_AND_RUN=1 "$img" --self-test
+          done
+          for deb in dist/deb/*.deb; do
+            test -f "$deb"
+            dpkg-deb -I "$deb"
+            dpkg-deb -c "$deb" | grep -E 'usr/bin/opencast|stage_cuda_redist\.py|setup_v4l2loopback\.sh'
+            if dpkg-deb -c "$deb" | grep -E 'libcuda\.so|libnvidia-|libGL\.so|libGLX\.so|libc\.so'; then
+              echo "ERROR: Forbidden host driver library found in $deb!" >&2
+              exit 1
+            fi
+          done
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -66,13 +87,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Fedora build tools
-        run: dnf install -y rpm-build cmake gcc-c++ openssl-devel libX11-devel tar gzip curl findutils
+        run: dnf install -y rpm-build cmake gcc-c++ openssl-devel libX11-devel tar gzip curl findutils python3
       - name: Fetch dependencies
         run: |
           if [ "${{ matrix.variant }}" = "cuda" ]; then
             bash scripts/fetch_deps.sh --with-gpu
           else
             bash scripts/fetch_deps.sh
+          fi
+      - name: Stage CUDA 12 / cuDNN 9 redist libraries
+        if: matrix.variant == 'cuda'
+        run: |
+          python3 scripts/stage_cuda_redist.py --dest third_party/cuda-redist
+          for req in libcublasLt.so.12 libcudnn.so.9 libcudart.so.12; do
+            test -e "third_party/cuda-redist/$req" || { echo "ERROR: missing $req" >&2; exit 1; }
+          done
+          if find third_party/cuda-redist -maxdepth 1 \( -name 'libcuda.so*' -o -name 'libnvidia-*' \) | grep -q .; then
+            echo "ERROR: Forbidden host driver library staged!" >&2
+            exit 1
           fi
       - name: Build RPM
         run: bash packaging/rpm/build_rpm.sh "${{ matrix.variant }}"
@@ -92,7 +124,7 @@ jobs:
       - name: Install Flatpak builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder curl
+          sudo apt-get install -y flatpak flatpak-builder curl python3
           flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
       - name: Fetch dependencies
@@ -101,6 +133,17 @@ jobs:
             bash scripts/fetch_deps.sh --with-gpu
           else
             bash scripts/fetch_deps.sh
+          fi
+      - name: Stage CUDA 12 / cuDNN 9 redist libraries
+        if: matrix.variant == 'cuda'
+        run: |
+          python3 scripts/stage_cuda_redist.py --dest third_party/cuda-redist
+          for req in libcublasLt.so.12 libcudnn.so.9 libcudart.so.12; do
+            test -e "third_party/cuda-redist/$req" || { echo "ERROR: missing $req" >&2; exit 1; }
+          done
+          if find third_party/cuda-redist -maxdepth 1 \( -name 'libcuda.so*' -o -name 'libnvidia-*' \) | grep -q .; then
+            echo "ERROR: Forbidden host driver library staged!" >&2
+            exit 1
           fi
       - name: Build Flatpak bundle
         run: bash packaging/flatpak/build_flatpak.sh "${{ matrix.variant }}"
@@ -126,6 +169,17 @@ jobs:
           else
             bash scripts/fetch_deps.sh
           fi
+      - name: Stage CUDA 12 / cuDNN 9 redist libraries
+        if: matrix.variant == 'cuda'
+        run: |
+          python3 scripts/stage_cuda_redist.py --dest third_party/cuda-redist
+          for req in libcublasLt.so.12 libcudnn.so.9 libcudart.so.12; do
+            test -e "third_party/cuda-redist/$req" || { echo "ERROR: missing $req" >&2; exit 1; }
+          done
+          if find third_party/cuda-redist -maxdepth 1 \( -name 'libcuda.so*' -o -name 'libnvidia-*' \) | grep -q .; then
+            echo "ERROR: Forbidden host driver library staged!" >&2
+            exit 1
+          fi
       - name: Build Snap
         run: bash packaging/snap/build_snap.sh "${{ matrix.variant }}"
       - name: Upload Snap
@@ -133,3 +187,54 @@ jobs:
         with:
           name: snap-${{ matrix.variant }}
           path: dist/snap/*.snap
+
+  publish-release:
+    needs: [appimage-and-deb, rpm, flatpak, snap]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.appimage-and-deb.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+
+      - name: Flatten release assets and generate SHA256SUMS.txt
+        run: |
+          mkdir -p release-assets
+          find downloaded-artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.flatpak' -o -name '*.snap' \) \
+            -exec cp -f {} release-assets/ \;
+          (cd release-assets && ls -lh && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publish GitHub Release
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## OpenCast ${TAG}
+
+          Native C++20 AI audio & camera broadcast studio for Linux (DeepFilterNet3 noise removal, PipeWire/PulseAudio virtual mic/speaker, background matting, YuNet auto-framing, adaptive relighting, and v4l2loopback virtual camera).
+
+          ### Quick Install (Linux Mint 27 / Ubuntu 26.04 / Debian)
+          \`\`\`bash
+          # Offline NVIDIA CUDA 12 + cuDNN 9 bundle (recommended for MSI / Optimus laptops)
+          sudo apt install ./opencast-cuda_${TAG#v}-1_amd64.deb
+          sudo bash /usr/share/opencast/scripts/setup_v4l2loopback.sh
+          opencast --download-starter-models
+          __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia opencast
+          \`\`\`
+
+          - **Thin / CPU-first builds** (smaller download, optional on-demand CUDA runtime): \`opencast_*.deb\`, \`OpenCast-*-x86_64.AppImage\`, \`opencast-*.rpm\`, \`*.flatpak\`
+          - **Full offline CUDA 12 + cuDNN 9 builds**: \`opencast-cuda_*.deb\`, \`OpenCast-*-cuda-x86_64.AppImage\`, \`opencast-cuda-*.rpm\`, \`*-cuda.flatpak\`, \`*.snap\`
+          - **Full Linux Mint 27 & MSI Optimus setup guide**: https://github.com/Vet-TV/opencast/blob/${TAG}/docs/LINUX_MINT_SETUP.md
+          - **Checksums**: verify downloads with \`sha256sum -c --ignore-missing SHA256SUMS.txt\`
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" release-assets/* --title "OpenCast ${TAG}" --notes-file "$NOTES_FILE"
+          fi

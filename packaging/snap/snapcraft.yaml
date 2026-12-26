@@ -84,9 +84,13 @@ parts:
         "$CRAFT_PART_INSTALL/share/icons/hicolor/scalable/apps/io.github.opencast.OpenCast.svg"
       install -Dm644 "$CRAFT_PART_SRC/data/icons/io.github.opencast.OpenCast.png" \
         "$CRAFT_PART_INSTALL/share/icons/hicolor/256x256/apps/io.github.opencast.OpenCast.png"
+      install -Dm755 "$CRAFT_PART_SRC/data/scripts/setup_v4l2loopback.sh" \
+        "$CRAFT_PART_INSTALL/share/opencast/scripts/setup_v4l2loopback.sh"
+      install -Dm755 "$CRAFT_PART_SRC/scripts/stage_cuda_redist.py" \
+        "$CRAFT_PART_INSTALL/share/opencast/scripts/stage_cuda_redist.py"
       cat > "$CRAFT_PART_INSTALL/bin/opencast-wrapper" << 'EOF'
       #!/usr/bin/env bash
-      export LD_LIBRARY_PATH="$SNAP_USER_COMMON/data/runtime/cuda/lib:$SNAP/lib/opencast/cuda:$SNAP/lib/opencast${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      export LD_LIBRARY_PATH="$SNAP_USER_COMMON/data/runtime/cuda/lib/cuda:$SNAP_USER_COMMON/data/runtime/cuda/lib:$SNAP/lib/opencast/cuda:$SNAP/lib/opencast${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
       exec "$SNAP/usr/bin/opencast" "$@"
       EOF
       chmod 755 "$CRAFT_PART_INSTALL/bin/opencast-wrapper"
