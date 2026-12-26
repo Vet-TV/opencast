@@ -4,6 +4,17 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      from_run_id:
+        description: 'Existing Release Packages workflow run ID to publish from (skips rebuild)'
+        required: false
+        default: ''
+        type: string
+      release_tag:
+        description: 'Tag name to publish (e.g. v0.1.0) when using from_run_id'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -11,6 +22,7 @@ permissions:
 jobs:
   appimage-and-deb:
     runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.from_run_id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +93,7 @@ jobs:
 
   rpm:
     runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.from_run_id == '' }}
     container: fedora:41
     strategy:
       fail-fast: false
@@ -118,6 +131,7 @@ jobs:
 
   flatpak:
     runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.from_run_id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -158,6 +172,7 @@ jobs:
 
   snap:
     runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.from_run_id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -197,28 +212,45 @@ jobs:
 
   publish-release:
     needs: [appimage-and-deb, rpm, flatpak, snap]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.appimage-and-deb.result == 'success'
+    if: >-
+      always() && (
+        (startsWith(github.ref, 'refs/tags/v') && needs.appimage-and-deb.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.from_run_id != '' && inputs.release_tag != '')
+      )
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
-      - name: Download built artifacts
+      - name: Download built artifacts (current run)
+        if: ${{ inputs.from_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
           path: downloaded-artifacts
+
+      - name: Download built artifacts (specified run)
+        if: ${{ inputs.from_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+          run-id: ${{ inputs.from_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
 
       - name: Flatten release assets and generate SHA256SUMS.txt
         run: |
           mkdir -p release-assets
           find downloaded-artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.flatpak' -o -name '*.snap' \) \
-            -exec cp -f {} release-assets/ \;
+            -exec mv -f {} release-assets/ \;
+          rm -rf downloaded-artifacts
           (cd release-assets && ls -lh && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Publish GitHub Release
         run: |
-          TAG="${GITHUB_REF_NAME}"
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
           cat > "$NOTES_FILE" <<EOF
           ## OpenCast ${TAG}
@@ -234,14 +266,17 @@ jobs:
           __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia opencast
           \`\`\`
 
-          - **Thin / CPU-first builds** (smaller download, optional on-demand CUDA runtime): \`opencast_*.deb\`, \`OpenCast-*-x86_64.AppImage\`, \`opencast-*.rpm\`, \`*.flatpak\`
-          - **Full offline CUDA 12 + cuDNN 9 builds**: \`opencast-cuda_*.deb\`, \`OpenCast-*-cuda-x86_64.AppImage\`, \`opencast-cuda-*.rpm\`, \`*-cuda.flatpak\`, \`*.snap\`
+          - **Thin / CPU-first builds** (smaller download, optional on-demand CUDA runtime): \`opencast_*.deb\`, \`OpenCast-*-x86_64.AppImage\`, \`opencast-*.rpm\`, \`*.flatpak\`, \`opencast_*.snap\`
+          - **Full offline CUDA 12 + cuDNN 9 builds**: \`opencast-cuda_*.deb\`, \`OpenCast-*-cuda-x86_64.AppImage\`, \`opencast-cuda-*.rpm\`, \`*-cuda.flatpak\`, \`opencast-cuda_*.snap\`
           - **Full Linux Mint 27 & MSI Optimus setup guide**: https://github.com/Vet-TV/opencast/blob/${TAG}/docs/LINUX_MINT_SETUP.md
           - **Checksums**: verify downloads with \`sha256sum -c --ignore-missing SHA256SUMS.txt\`
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" -R "$REPO" --title "OpenCast ${TAG}" --notes-file "$NOTES_FILE"
           else
-            gh release create "$TAG" release-assets/* --title "OpenCast ${TAG}" --notes-file "$NOTES_FILE"
+            gh release create "$TAG" -R "$REPO" --title "OpenCast ${TAG}" --notes-file "$NOTES_FILE"
           fi
+          for f in release-assets/*; do
+            echo "Uploading $(basename "$f")..."
+            gh release upload "$TAG" "$f" -R "$REPO" --clobber
+          done
