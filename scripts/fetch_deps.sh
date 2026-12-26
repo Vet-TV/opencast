@@ -7,6 +7,10 @@ TOOLS_DIR="$ROOT_DIR/tools"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/opencast-fetch.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+fetch_url() {
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 "$@"
+}
+
 WITH_GPU=0
 FORCE=0
 for arg in "$@"; do
@@ -29,7 +33,7 @@ mkdir -p "$THIRD_PARTY" "$TOOLS_DIR"
 # Fetch verbatim Apache-2.0 license text if placeholder is present
 if [ "$FORCE" -eq 1 ] || ! grep -q "Grant of Patent License" "$ROOT_DIR/LICENSE" 2>/dev/null || grep -q "Full standard Apache License 2.0 text" "$ROOT_DIR/LICENSE" 2>/dev/null; then
     echo "[fetch] Downloading verbatim Apache-2.0 LICENSE..."
-    if curl -fsSL "https://raw.githubusercontent.com/spdx/license-list-data/main/text/Apache-2.0.txt" -o "$TMP_DIR/LICENSE.txt"; then
+    if fetch_url "https://raw.githubusercontent.com/spdx/license-list-data/main/text/Apache-2.0.txt" -o "$TMP_DIR/LICENSE.txt"; then
         cp "$TMP_DIR/LICENSE.txt" "$ROOT_DIR/LICENSE"
     else
         echo "[fetch] Warning: could not fetch SPDX Apache-2.0 text; keeping existing LICENSE"
@@ -40,7 +44,7 @@ fi
 IMGUI_VER="v1.93.1"
 if [ "$FORCE" -eq 1 ] || [ ! -f "$THIRD_PARTY/imgui/imgui.h" ] || [ ! -f "$THIRD_PARTY/imgui/backends/imgui_impl_opengl3_loader.h" ]; then
     echo "[fetch] Downloading Dear ImGui $IMGUI_VER..."
-    curl -fsSL "https://github.com/ocornut/imgui/archive/refs/tags/${IMGUI_VER}.tar.gz" -o "$TMP_DIR/imgui.tar.gz"
+    fetch_url "https://github.com/ocornut/imgui/archive/refs/tags/${IMGUI_VER}.tar.gz" -o "$TMP_DIR/imgui.tar.gz"
     rm -rf "$THIRD_PARTY/imgui"
     mkdir -p "$THIRD_PARTY/imgui/backends"
     tar -xzf "$TMP_DIR/imgui.tar.gz" -C "$TMP_DIR"
@@ -64,7 +68,7 @@ JSON_VER="v3.12.0"
 if [ "$FORCE" -eq 1 ] || [ ! -f "$THIRD_PARTY/nlohmann/json.hpp" ]; then
     echo "[fetch] Downloading nlohmann/json $JSON_VER..."
     mkdir -p "$THIRD_PARTY/nlohmann"
-    curl -fsSL "https://github.com/nlohmann/json/releases/download/${JSON_VER}/json.hpp" -o "$THIRD_PARTY/nlohmann/json.hpp"
+    fetch_url "https://github.com/nlohmann/json/releases/download/${JSON_VER}/json.hpp" -o "$THIRD_PARTY/nlohmann/json.hpp"
     echo "[fetch] nlohmann/json ready."
 else
     echo "[fetch] nlohmann/json already present."
@@ -75,7 +79,7 @@ mkdir -p "$THIRD_PARTY/stb"
 for hdr in stb_image.h stb_image_write.h; do
     if [ "$FORCE" -eq 1 ] || [ ! -f "$THIRD_PARTY/stb/$hdr" ]; then
         echo "[fetch] Downloading stb/$hdr..."
-        curl -fsSL "https://raw.githubusercontent.com/nothings/stb/master/$hdr" -o "$THIRD_PARTY/stb/$hdr"
+        fetch_url "https://raw.githubusercontent.com/nothings/stb/master/$hdr" -o "$THIRD_PARTY/stb/$hdr"
     fi
 done
 echo "[fetch] stb headers ready."
@@ -85,7 +89,7 @@ ORT_VER="1.24.4"
 ORT_DIR="$THIRD_PARTY/onnxruntime"
 if [ "$FORCE" -eq 1 ] || [ ! -f "$ORT_DIR/include/onnxruntime_cxx_api.h" ] || [ ! -e "$ORT_DIR/lib-cpu/libonnxruntime.so" ]; then
     echo "[fetch] Downloading ONNX Runtime CPU $ORT_VER..."
-    curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/onnxruntime-linux-x64-${ORT_VER}.tgz" -o "$TMP_DIR/ort-cpu.tgz"
+    fetch_url "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/onnxruntime-linux-x64-${ORT_VER}.tgz" -o "$TMP_DIR/ort-cpu.tgz"
     tar -xzf "$TMP_DIR/ort-cpu.tgz" -C "$TMP_DIR"
     SRC="$TMP_DIR/onnxruntime-linux-x64-${ORT_VER}"
     rm -rf "$ORT_DIR/include" "$ORT_DIR/lib-cpu"
@@ -102,7 +106,7 @@ fi
 if [ "$WITH_GPU" -eq 1 ]; then
     if [ "$FORCE" -eq 1 ] || [ ! -e "$ORT_DIR/lib-cuda/libonnxruntime.so" ]; then
         echo "[fetch] Downloading ONNX Runtime GPU $ORT_VER..."
-        curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/onnxruntime-linux-x64-gpu-${ORT_VER}.tgz" -o "$TMP_DIR/ort-gpu.tgz"
+        fetch_url "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/onnxruntime-linux-x64-gpu-${ORT_VER}.tgz" -o "$TMP_DIR/ort-gpu.tgz"
         tar -xzf "$TMP_DIR/ort-gpu.tgz" -C "$TMP_DIR"
         SRC="$TMP_DIR/onnxruntime-linux-x64-gpu-${ORT_VER}"
         rm -rf "$ORT_DIR/lib-cuda"
@@ -118,7 +122,7 @@ fi
 APPIMAGETOOL="$TOOLS_DIR/appimagetool-x86_64.AppImage"
 if [ "$FORCE" -eq 1 ] || [ ! -x "$APPIMAGETOOL" ]; then
     echo "[fetch] Downloading appimagetool-x86_64.AppImage..."
-    curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$APPIMAGETOOL"
+    fetch_url "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$APPIMAGETOOL"
     chmod +x "$APPIMAGETOOL"
     echo "[fetch] appimagetool ready."
 else

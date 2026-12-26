@@ -16,6 +16,8 @@ import re
 import shutil
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -90,16 +92,38 @@ def pick_manylinux_wheel(pkg_json: dict) -> tuple[str, str]:
     return candidates[0][2], candidates[0][1]
 
 
+def _retry(desc: str, fn):
+    last_err: Exception | None = None
+    for attempt in range(1, 6):
+        try:
+            return fn()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_err = exc
+            if attempt == 5:
+                break
+            delay = 2 * attempt
+            print(f"[stage_cuda] {desc} failed (attempt {attempt}/5): {exc}; retrying in {delay}s...", flush=True)
+            time.sleep(delay)
+    assert last_err is not None
+    raise last_err
+
+
 def fetch_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "OpenCast-CUDA-Stager/0.1"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    def _do() -> dict:
+        req = urllib.request.Request(url, headers={"User-Agent": "OpenCast-CUDA-Stager/0.1"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    return _retry(f"GET {url}", _do)
 
 
 def download_file(url: str, dest: Path) -> None:
-    req = urllib.request.Request(url, headers={"User-Agent": "OpenCast-CUDA-Stager/0.1"})
-    with urllib.request.urlopen(req, timeout=300) as resp, dest.open("wb") as out:
-        shutil.copyfileobj(resp, out, length=1024 * 1024)
+    def _do() -> None:
+        req = urllib.request.Request(url, headers={"User-Agent": "OpenCast-CUDA-Stager/0.1"})
+        with urllib.request.urlopen(req, timeout=300) as resp, dest.open("wb") as out:
+            shutil.copyfileobj(resp, out, length=1024 * 1024)
+
+    _retry(f"download {dest.name}", _do)
 
 
 def extract_so_from_wheel(whl_path: Path, dest_dir: Path) -> int:
@@ -186,7 +210,9 @@ def main() -> int:
             whl.unlink(missing_ok=True)
 
     links = normalize_soname_symlinks(dest_dir)
-    print(f"[stage_cuda] Total extracted: {total_libs} libs, {len(links)} soname symlinks created in {dest_dir}")
+    total_bytes = sum(p.stat().st_size for p in dest_dir.iterdir() if p.is_file() and not p.is_symlink())
+    total_mb = total_bytes / (1024 * 1024)
+    print(f"[stage_cuda] Total extracted: {total_libs} libs, {len(links)} soname symlinks created, {total_mb:.1f} MB in {dest_dir}")
 
     # Sanity verify required host-excluded guard
     for p in dest_dir.iterdir():

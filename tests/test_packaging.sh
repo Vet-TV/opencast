@@ -18,10 +18,11 @@ for deb in dist/deb/opencast_0.1.0-1_amd64.deb dist/deb/opencast-cuda_0.1.0-1_am
     test -f "$deb"
     echo "--- Inspecting $deb ---"
     dpkg-deb -I "$deb"
-    dpkg-deb -c "$deb" | grep -E 'usr/bin/opencast|libonnxruntime\.so|opencast\.service|OpenCast\.desktop'
-    dpkg-deb -c "$deb" | grep -q 'usr/share/opencast/scripts/setup_v4l2loopback\.sh'
-    dpkg-deb -c "$deb" | grep -q 'usr/share/opencast/scripts/stage_cuda_redist\.py'
-    if dpkg-deb -c "$deb" | grep -E 'libcuda\.so|libGL\.so|libGLX\.so|libc\.so'; then
+    DEB_CONTENTS="$(dpkg-deb -c "$deb")"
+    printf '%s\n' "$DEB_CONTENTS" | grep -E 'usr/bin/opencast|libonnxruntime\.so|opencast\.service|OpenCast\.desktop'
+    printf '%s\n' "$DEB_CONTENTS" | grep -q 'usr/share/opencast/scripts/setup_v4l2loopback\.sh'
+    printf '%s\n' "$DEB_CONTENTS" | grep -q 'usr/share/opencast/scripts/stage_cuda_redist\.py'
+    if printf '%s\n' "$DEB_CONTENTS" | grep -E 'libcuda\.so|libGL\.so|libGLX\.so|libc\.so'; then
         echo "ERROR: Forbidden host driver library found in $deb!" >&2
         exit 1
     fi

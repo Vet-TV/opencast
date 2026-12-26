@@ -12,6 +12,7 @@ jobs:
   appimage-and-deb:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         variant: [thin, cuda]
     steps:
@@ -82,12 +83,13 @@ jobs:
     runs-on: ubuntu-24.04
     container: fedora:41
     strategy:
+      fail-fast: false
       matrix:
         variant: [thin, cuda]
     steps:
       - uses: actions/checkout@v4
       - name: Install Fedora build tools
-        run: dnf install -y rpm-build cmake gcc-c++ openssl-devel libX11-devel tar gzip curl findutils python3
+        run: dnf install -y rpm-build cmake gcc-c++ openssl-devel libX11-devel tar gzip curl findutils python3 systemd-rpm-macros
       - name: Fetch dependencies
         run: |
           if [ "${{ matrix.variant }}" = "cuda" ]; then
@@ -117,6 +119,7 @@ jobs:
   flatpak:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         variant: [thin, cuda]
     steps:
@@ -156,6 +159,7 @@ jobs:
   snap:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         variant: [thin, cuda]
     steps:
@@ -181,7 +185,10 @@ jobs:
             exit 1
           fi
       - name: Build Snap
-        run: bash packaging/snap/build_snap.sh "${{ matrix.variant }}"
+        run: |
+          sudo apt-get update
+          sudo env "PATH=$PATH:/snap/bin" bash packaging/snap/build_snap.sh "${{ matrix.variant }}"
+          sudo chown -R "$(id -u):$(id -g)" dist/snap
       - name: Upload Snap
         uses: actions/upload-artifact@v4
         with:

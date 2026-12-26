@@ -1,4 +1,9 @@
 %bcond_with cuda
+%{!?_userunitdir:%define _userunitdir %{_prefix}/lib/systemd/user}
+%global debug_package %{nil}
+%global __brp_check_rpaths %{nil}
+%global __provides_exclude_from ^%{_libdir}/opencast/.*\.so.*$
+%global __requires_exclude ^(libonnxruntime|libcublas|libcudart|libcudnn|libcufft|libcurand|libnvrtc|libnvJitLink|libnvinfer|libnvonnxparser|libcuda).*$
 
 %if %{with cuda}
 Name:           opencast-cuda

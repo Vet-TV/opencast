@@ -125,5 +125,5 @@ fi
 
 mkdir -p "$ROOT_DIR/dist/deb"
 OUT_DEB="$ROOT_DIR/dist/deb/${PKG_NAME}_${VERSION}-${REV}_${ARCH}.deb"
-dpkg-deb -Zxz --root-owner-group --build "$PKG_DIR" "$OUT_DEB"
+dpkg-deb -Zxz -z3 --root-owner-group --build "$PKG_DIR" "$OUT_DEB"
 ls -lh "$OUT_DEB"
